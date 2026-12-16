@@ -1,0 +1,156 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum OrderStatus {
+  NEW
+  CONFIRMED
+  IN_TRANSIT
+  DELIVERED
+  CANCELLED
+  RETURNED
+  DISPUTED
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+  REFUND
+  PAYOUT
+}
+
+model User {
+  id             String         @id @default(cuid())
+  email          String         @unique
+  passwordHash   String
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  avitoAccounts  AvitoAccount[]
+  products       Product[]
+  orders         Order[]
+  expenses       Expense[]
+  transactions   Transaction[]
+}
+
+model AvitoAccount {
+  id                String     @id @default(cuid())
+  userId            String
+  user              User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  avitoUserId       String
+  displayName       String?
+  encryptedToken    String?
+  tokenExpiresAt    DateTime?
+  connectedAt       DateTime   @default(now())
+  lastSyncedAt      DateTime?
+  listings          Listing[]
+  orders            Order[]
+  syncLogs          SyncLog[]
+  @@unique([userId, avitoUserId])
+}
+
+model Product {
+  id              String      @id @default(cuid())
+  userId          String
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name            String
+  sku             String?
+  purchaseCost    Decimal     @db.Decimal(12, 2)
+  currency        String      @default("RUB")
+  notes           String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  listings        Listing[]
+  orderItems      OrderItem[]
+  @@index([userId, name])
+}
+
+model Listing {
+  id              String        @id @default(cuid())
+  productId       String?
+  product         Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
+  avitoAccountId  String
+  avitoAccount    AvitoAccount  @relation(fields: [avitoAccountId], references: [id], onDelete: Cascade)
+  externalId      String
+  title           String
+  price           Decimal?      @db.Decimal(12, 2)
+  status          String?
+  url             String?
+  syncedAt        DateTime      @default(now())
+  @@unique([avitoAccountId, externalId])
+}
+
+model Order {
+  id               String        @id @default(cuid())
+  userId           String
+  user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  avitoAccountId   String?
+  avitoAccount     AvitoAccount? @relation(fields: [avitoAccountId], references: [id], onDelete: SetNull)
+  externalId       String?
+  status           OrderStatus   @default(NEW)
+  currency         String        @default("RUB")
+  itemTotal        Decimal       @default(0) @db.Decimal(12, 2)
+  feesTotal        Decimal       @default(0) @db.Decimal(12, 2)
+  deliveryCost     Decimal       @default(0) @db.Decimal(12, 2)
+  payoutAmount     Decimal?      @db.Decimal(12, 2)
+  soldAt           DateTime?
+  deliveredAt      DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  items            OrderItem[]
+  transactions     Transaction[]
+  @@unique([avitoAccountId, externalId])
+  @@index([userId, status, createdAt])
+}
+
+model OrderItem {
+  id                  String    @id @default(cuid())
+  orderId             String
+  order               Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId           String?
+  product             Product?  @relation(fields: [productId], references: [id], onDelete: SetNull)
+  titleSnapshot       String
+  quantity            Int       @default(1)
+  salePrice           Decimal   @db.Decimal(12, 2)
+  purchaseCostSnapshot Decimal  @db.Decimal(12, 2)
+  @@index([orderId])
+}
+
+model Expense {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  amount      Decimal  @db.Decimal(12, 2)
+  category    String
+  spentAt     DateTime @default(now())
+  createdAt   DateTime @default(now())
+}
+
+model Transaction {
+  id          String          @id @default(cuid())
+  userId      String
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orderId     String?
+  order       Order?          @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  type        TransactionType
+  amount      Decimal         @db.Decimal(12, 2)
+  description String?
+  occurredAt  DateTime        @default(now())
+  createdAt   DateTime        @default(now())
+}
+
+model SyncLog {
+  id             String        @id @default(cuid())
+  avitoAccountId String
+  avitoAccount   AvitoAccount  @relation(fields: [avitoAccountId], references: [id], onDelete: Cascade)
+  resource       String
+  status         String
+  message        String?
+  createdAt      DateTime      @default(now())
+  @@index([avitoAccountId, createdAt])
+}
